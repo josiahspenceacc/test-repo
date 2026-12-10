@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Hamlet</title>
+	<link rel="preload" href="assets/fonts/BarlowSemiCondensed-Black.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="stylesheet" href="styles.css">
+	<script src="script.js" defer></script>
+</head>
+<body>
+	<!-- Paper-lighting filters, applied to the layers in styles.css.
+	     #paper: a rim of light along a translucent sheet's upper edges, plus a
+	     short shadow at its lower edges. #card: the shadow only.
+	     #glow: light spilling around a sheet onto the one behind it (used by
+	     the .layer--glow copies). Sizes are in CSS px. -->
+	<svg class="visually-hidden" aria-hidden="true" focusable="false">
+		<filter id="paper" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
+			<!-- Rim light: the shape minus a blurred copy nudged downward, which leaves a band along the upper edges -->
+			<feGaussianBlur in="SourceAlpha" stdDeviation="6" result="soft"/>
+			<feOffset in="soft" dy="8" result="soft-low"/>
+			<feComposite in="SourceAlpha" in2="soft-low" operator="out" result="rim"/>
+			<feFlood flood-color="#ffe9cc" flood-opacity=".6"/>
+			<feComposite in2="rim" operator="in" result="rim-light"/>
+
+			<!-- Short shadow, like the thickness of the card -->
+			<feGaussianBlur in="SourceAlpha" stdDeviation="5" result="blur"/>
+			<feOffset in="blur" dy="4" result="blur-low"/>
+			<feFlood flood-color="#1c130c" flood-opacity=".5"/>
+			<feComposite in2="blur-low" operator="in" result="shadow"/>
+
+			<feMerge>
+				<feMergeNode in="shadow"/>
+				<feMergeNode in="SourceGraphic"/>
+				<feMergeNode in="rim-light"/>
+			</feMerge>
+		</filter>
+
+		<!-- Opaque card (foreground figure, title): shadow only -->
+		<filter id="card" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
+			<feGaussianBlur in="SourceAlpha" stdDeviation="5" result="blur"/>
+			<feOffset in="blur" dy="4" result="blur-low"/>
+			<feFlood flood-color="#1c130c" flood-opacity=".5"/>
+			<feComposite in2="blur-low" operator="in" result="shadow"/>
+
+			<feMerge>
+				<feMergeNode in="shadow"/>
+				<feMergeNode in="SourceGraphic"/>
+			</feMerge>
+		</filter>
+
+		<!-- Glow: the shape grown, blurred and nudged up (the light strip is at the
+		     top), with the shape itself cut out so only the halo around it is left.
+		     Which edges glow most is set by a mask in styles.css. -->
+		<filter id="glow" x="-20%" y="-25%" width="140%" height="150%" color-interpolation-filters="sRGB">
+			<feMorphology in="SourceAlpha" operator="dilate" radius="1" result="grown"/>
+			<feGaussianBlur in="grown" stdDeviation="11" result="halo"/>
+			<feOffset in="halo" dy="-4" result="halo-up"/>
+			<feComposite in="halo-up" in2="SourceAlpha" operator="out" result="halo-out"/>
+			<feFlood flood-color="#ffe3bd"/>
+			<feComposite in2="halo-out" operator="in"/>
+		</filter>
+	</svg>
+
+	<main>
+		<!-- Motion poster: each .layer is one sheet of paper in the shadow box.
+		     Position/size use the comp's 1440×1024 coordinates (--x, --y, --w). -->
+		<section class="hero" aria-labelledby="title">
+			<div class="stage">
+				<div class="backlight" aria-hidden="true"></div>
+
+				<!-- Each .layer--glow is a copy of the layer after it, drawn as the
+				     light that spills around that sheet onto the ones behind it. -->
+				<div class="scene">
+					<div class="layer layer--castle layer--glow">
+						<div class="depth"><div class="sheet"></div></div>
+					</div>
+
+					<div class="layer layer--castle">
+						<div class="depth"><div class="sheet"></div></div>
+					</div>
+
+					<div class="layer layer--graveyard layer--glow">
+						<div class="depth"><div class="sheet"></div></div>
+					</div>
+
+					<div class="layer layer--graveyard">
+						<div class="depth"><div class="sheet"></div></div>
+					</div>
+
+					<div class="layer layer--title">
+						<div class="depth"><h1 class="title" id="title">Hamlet</h1></div>
+					</div>
+
+					<div class="layer layer--tree layer--glow">
+						<div class="depth"><div class="sheet"></div></div>
+					</div>
+
+					<div class="layer layer--tree">
+						<div class="depth"><div class="sheet"></div></div>
+					</div>
+
+					<div class="layer layer--hamlet layer--glow">
+						<div class="depth">
+							<div class="puppet">
+								<div class="sheet puppet__body"></div>
+								<div class="sheet puppet__head"></div>
+							</div>
+						</div>
+					</div>
+
+					<div class="layer layer--hamlet">
+						<div class="depth">
+							<div class="puppet">
+								<div class="sheet puppet__body"></div>
+								<div class="sheet puppet__head"></div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<p class="visually-hidden">
+					Poster artwork in cut-paper silhouette: Hamlet holds up a skull, eye to eye with it, with a castle tower
+					behind him, a hillside graveyard with a cross beyond, and the great trunk of an ancient
+					oak in the foreground whose limbs reach across the top of the frame.
+				</p>
+
+				<button class="replay" type="button">Replay animation</button>
+			</div>
+		</section>
+
+		<section class="info" aria-labelledby="info-heading">
+			<div class="info__inner">
+				<p class="info__note">Placeholder content. Final typographic layout to come.</p>
+
+				<h2 id="info-heading">About the production</h2>
+
+				<p>
+					Prince Hamlet returns home to find his father dead and his uncle on the throne,
+					married to his mother. When a ghost on the battlements names the new king a murderer,
+					Hamlet must decide what is true, and what it will cost to act on it.
+				</p>
+
+				<dl class="info__facts">
+					<div>
+						<dt>Dates</dt>
+						<dd>[Month Day – Month Day, Year]</dd>
+					</div>
+					<div>
+						<dt>Venue</dt>
+						<dd>[Theatre name, street address]</dd>
+					</div>
+					<div>
+						<dt>Running time</dt>
+						<dd>[About 3 hours, including one intermission]</dd>
+					</div>
+					<div>
+						<dt>Directed by</dt>
+						<dd>[Director name]</dd>
+					</div>
+				</dl>
+
+				<a class="info__tickets" href="#">Get tickets</a>
+			</div>
+		</section>
+	</main>
+</body>
+</html>

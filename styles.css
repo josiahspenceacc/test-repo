@@ -1,0 +1,539 @@
+/* ==========================================================================
+   Hamlet — motion poster prototype
+   ========================================================================== */
+
+/* Barlow Semi Condensed Black, self-hosted (SIL Open Font License; see
+   assets/fonts/OFL.txt). Preloaded in index.html; font-display: block keeps
+   the fallback from flashing, which is safe because the title doesn't
+   enter until 1.7s in. */
+@font-face {
+	font-display: block;
+	font-family: "Barlow Semi Condensed";
+	font-stretch: semi-condensed;
+	font-style: normal;
+	font-weight: 900;
+	src: url("assets/fonts/BarlowSemiCondensed-Black.woff2") format("woff2");
+}
+
+:root {
+	/* Paper */
+	--paper-back: #c8c5c4;
+	--paper-far: #7a7068;
+	--paper-mid: #574f49;
+	--paper-near: #1b1714;
+	--box-dark: #0e0c0b;
+
+	/* Light behind the paper */
+	--lamp: #fff2dc;
+	--lamp-edge: #9f9893;
+	--glow-strength: .75;
+	--show-through: 22%;
+
+	/* Motion */
+	--ease-paper: cubic-bezier(.22, 1, .36, 1);
+	--enter-duration: 1.6s;
+
+	/* Paper texture: a scan of white paper (assets/paper-texture.jpg),
+	   cropped to its evenly lit centre so it tiles without visible seams.
+	   It's very light and flat (mean 95% brightness, std 1.5%), so
+	   --texture-filter makes it gray, brings its average down to middle gray
+	   and boosts the contrast; soft-light blending then darkens with the
+	   dark fibres and lightens with the light ones, on any paper tone. */
+	--texture: url("assets/paper-texture.jpg");
+	--texture-filter: grayscale(1) brightness(.53) contrast(12);
+	--texture-strength: .55;
+	--texture-size: 400;
+
+	/* Fine grain, generated in SVG (no image request) */
+	--grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .22 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	background: var(--box-dark);
+	color: #ece7e2;
+	font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+	margin: 0;
+}
+
+.visually-hidden {
+	clip-path: inset(50%);
+	height: 1px;
+	overflow: hidden;
+	position: absolute;
+	white-space: nowrap;
+	width: 1px;
+}
+
+/* --------------------------------------------------------------------------
+   Stage & scene
+
+   The stage fills the viewport. The scene inside it keeps the comp's
+   1440×1024 proportions, so every layer can be placed in comp pixels:
+   1 comp pixel = var(--u).
+
+   Fit: the scene covers the stage (like background-size: cover), except
+   that it never crops more than the bottom ~100 comp px, so the castle top
+   and the skull always show. On wider windows the scene sits at the left
+   (Hamlet stays cropped by the frame) and the extra width opens to the
+   right, where the backlight and graveyard hill continue. On narrower
+   windows the left side is cropped (Hamlet's back), keeping the title clear
+   of the right edge.
+
+   Uses container query units (cqw/cqh), which are Baseline since 2023.
+   -------------------------------------------------------------------------- */
+
+.stage {
+	--px: 0;
+	--py: 0;
+	--u: min(max(calc(100cqw / 1440), calc(100cqh / 1024)), calc(100cqh / 920));
+	--scene-left: min(0px, calc(100cqw - 1440 * var(--u)));
+
+	background: var(--box-dark);
+	container-type: size;
+	height: 100svh;
+	min-height: 32rem;
+	overflow: hidden;
+	position: relative;
+}
+
+/* Inner shadow of the box's rim, over everything */
+.stage::after {
+	box-shadow:
+		inset 0 0 0 1px rgb(0 0 0 / .6),
+		inset 0 0 7vmin rgb(0 0 0 / .3);
+	content: "";
+	inset: 0;
+	pointer-events: none;
+	position: absolute;
+}
+
+.scene {
+	height: calc(1024 * var(--u));
+	left: var(--scene-left);
+	position: absolute;
+	top: 0;
+	width: calc(1440 * var(--u));
+}
+
+/* --------------------------------------------------------------------------
+   Layers (back to front, in source order)
+   -------------------------------------------------------------------------- */
+
+.layer {
+	left: calc(var(--x, 0) * var(--u));
+	position: absolute;
+	top: calc(var(--y, 0) * var(--u));
+	width: calc(var(--w, 1440) * var(--u));
+}
+
+/* Parallax: each layer moves by its --depth (in comp px) as the pointer moves.
+   The paper filter (in index.html) adds the rim light and edge shadow. */
+.depth {
+	filter: url(#paper);
+	transform: translate3d(
+		calc(var(--px) * var(--depth, 0) * var(--u)),
+		calc(var(--py) * var(--depth, 0) * var(--u)),
+		0
+	);
+	transition: transform .9s var(--ease-paper);
+}
+
+/* Opaque layers get the shadow-only filter. (Set here rather than through a
+   custom property: a url(#id) inside a custom property resolves against
+   styles.css instead of the page, and the filter goes missing.) */
+.layer--title .depth,
+.layer--tree .depth,
+.layer--hamlet .depth {
+	filter: url(#card);
+}
+
+/* Glow copies: light from the frame's edges spilling between the sheets.
+   Screen blending only ever brightens, so each halo lifts the sheets behind
+   it and separates the layers (e.g. the skull from the dark hill).
+
+   Direction: a mask in frame coordinates makes the halo strongest near the
+   frame's left, right and top edges, where the lights are, fading to a low
+   baseline in the middle. The mask goes on .depth (after the #glow filter),
+   padded out by --bleed so the halo isn't cut off at the layer's box. */
+.layer--glow {
+	--bleed: 80;
+
+	mix-blend-mode: screen;
+	opacity: var(--glow-strength);
+}
+
+.layer--glow .depth {
+	filter: url(#glow);
+	margin: calc(var(--bleed) * var(--u) * -1);
+	mask-image:
+		linear-gradient(to right, #000, transparent 40%),
+		linear-gradient(to left, #000, transparent 45%),
+		linear-gradient(to bottom, #000, transparent 55%),
+		linear-gradient(rgb(0 0 0 / .35), rgb(0 0 0 / .35));
+	mask-position:
+		calc((var(--bleed) - var(--x)) * var(--u))
+		calc((var(--bleed) - var(--y)) * var(--u));
+	mask-repeat: no-repeat;
+	mask-size: calc(1440 * var(--u)) calc(1024 * var(--u));
+	padding: calc(var(--bleed) * var(--u));
+}
+
+/* A sheet is a block of paper (tone + grain) cut to shape by its SVG as a
+   mask, so only the SVG's outline matters; its fill colour is ignored.
+   Unprefixed mask-* properties are Baseline since 2023.
+
+   The sheets are opaque, with a little of the backlight showing through:
+   a gradient placed in frame coordinates to line up with the backlight,
+   lifting the tone toward the lamp colour by --show-through at the centre
+   and darkening it slightly at the edges. color-mix() is Baseline since
+   2023. Sheets without --tone-lit (Hamlet) stay flat. */
+.sheet {
+	--lit-x: calc(920 - var(--px) * 40 - var(--x));
+	--lit-y: calc(410 - var(--py) * 30 - var(--y));
+
+	aspect-ratio: var(--ar);
+	background:
+		var(--grain),
+		radial-gradient(
+			ellipse calc(835 * var(--u)) calc(737 * var(--u)) at
+				calc(var(--lit-x) * var(--u))
+				calc(var(--lit-y) * var(--u)),
+			var(--tone-lit, var(--tone)) 0%,
+			var(--tone) 52%,
+			var(--tone-edge, var(--tone)) 100%
+		);
+	mask-image: var(--shape);
+	mask-repeat: no-repeat;
+	mask-size: 100% 100%;
+	position: relative;
+}
+
+/* Paper texture, clipped to the sheet by its mask. The masked sheet is its
+   own isolated group, so soft-light blends only with the sheet itself.
+   The scan tiles at a fixed size in comp px (--texture-size wide), so it
+   scales with the scene. Farther layers use a smaller size (finer grain
+   reads as further away); each layer shifts it (--tex-x, --tex-y) so the
+   pattern doesn't line up. */
+.sheet::after {
+	background: var(--texture);
+	background-position: calc(var(--tex-x, 0) * var(--u)) calc(var(--tex-y, 0) * var(--u));
+	background-size: calc(var(--texture-size) * var(--u)) auto;
+	content: "";
+	filter: var(--texture-filter);
+	inset: 0;
+	mix-blend-mode: soft-light;
+	opacity: var(--texture-strength);
+	position: absolute;
+}
+
+/* Glow copies only use the sheet's outline */
+.layer--glow .sheet::after {
+	content: none;
+}
+
+/* Back sheet, lit from behind. It fills the whole stage (not just the scene)
+   so it also covers any extra width, but the glow is placed in comp pixels
+   so it stays behind the title. */
+.backlight {
+	background:
+		var(--grain),
+		radial-gradient(
+			ellipse calc(835 * var(--u)) calc(737 * var(--u)) at
+				calc(var(--scene-left) + (920 - var(--px) * 40) * var(--u))
+				calc((410 - var(--py) * 30) * var(--u)),
+			var(--lamp) 0%,
+			var(--paper-back) 52%,
+			var(--lamp-edge) 100%
+		);
+	inset: 0;
+	position: absolute;
+}
+
+/* Darkness that lifts as the lamp comes on */
+.backlight::after {
+	background: var(--box-dark);
+	content: "";
+	inset: 0;
+	opacity: 0;
+	position: absolute;
+}
+
+.layer--castle {
+	--depth: 6;
+	--from-x: 0;
+	--from-y: -1100;
+	--delay: .9s;
+	--ar: 434.43 / 573.22;
+	--shape: url("assets/castle.svg");
+	--texture-size: 280;
+	--tex-x: -600;
+	--tex-y: -300;
+	--tone: var(--paper-far);
+	--tone-edge: color-mix(in oklab, var(--paper-far), #000 12%);
+	--tone-lit: color-mix(in oklab, var(--paper-far), var(--lamp) var(--show-through));
+	--w: 546;
+	--x: 120;
+	--y: 40;
+}
+
+.layer--graveyard {
+	--depth: 14;
+	--from-r: 5deg;
+	--from-x: 760;
+	--from-y: 640;
+	--delay: 1.3s;
+	--ar: 1279 / 839.16;
+	--shape: url("assets/graveyard.svg");
+	--texture-size: 280;
+	--tex-x: -30;
+	--tex-y: -900;
+	--tone: var(--paper-mid);
+	--tone-edge: color-mix(in oklab, var(--paper-mid), #000 12%);
+	--tone-lit: color-mix(in oklab, var(--paper-mid), var(--lamp) var(--show-through));
+	--w: 1407;
+	--x: 150;
+	--y: 112;
+}
+
+.layer--title {
+	--depth: 22;
+	--from-x: 1100;
+	--from-y: 0;
+	--delay: 1.7s;
+	--x: 625;
+	--y: 471;
+
+	width: auto;
+}
+
+/* Ancient oak in the near foreground; the frame cuts off its trunk. The SVG
+   is drawn in comp coordinates, running well past the top and right edges so
+   parallax and wider windows never show its cut ends. */
+.layer--tree {
+	--depth: 30;
+	--from-r: 4deg;
+	--from-x: 760;
+	--from-y: -240;
+	--delay: 1.9s;
+	--ar: 1900 / 1190;
+	--shape: url("assets/tree.svg");
+	--tex-x: -180;
+	--tex-y: -60;
+	--tone: var(--paper-near);
+	--w: 1900;
+	--x: 0;
+	--y: -80;
+}
+
+.layer--hamlet {
+	--depth: 34;
+	--from-r: -5deg;
+	--from-x: -760;
+	--from-y: 520;
+	--delay: 2.1s;
+	--ar: 502.7 / 589.55;
+	--shape: url("assets/hamlet.svg");
+	--tex-x: -420;
+	--tex-y: -520;
+	--tone: var(--paper-near);
+	--w: 1056;
+	--x: -131;
+	--y: 280;
+}
+
+/* Hamlet as a two-piece paper puppet: the same SVG is drawn twice, clipped
+   into head and body along a line through the neck. The head hinges at the
+   throat, just under the chin. It starts tipped back by --head-lift and
+   lowers into the drawn pose (eye contact with the skull); tipping back
+   slides the back of the neck into the body, so no gap opens. The two clips
+   overlap by a few px so no seam shows.
+
+   Percentages are of hamlet.svg's box (viewBox 0 0 502.7 589.55): the cut
+   runs from behind the neck (0, 178) → (155, 178) → the throat (232, 201)
+   → (330, 201), then up between the face and the skull. If you replace the
+   SVG, re-measure these points. */
+.puppet {
+	--head-lift: -8deg;
+
+	position: relative;
+}
+
+.puppet__body {
+	clip-path: polygon(0 29.51%, 30.83% 29.51%, 46.15% 33.75%, 65.65% 33.75%, 65.65% 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.layer .puppet__head {
+	clip-path: polygon(0 0, 65.65% 0, 65.65% 34.43%, 46.15% 34.43%, 30.83% 30.19%, 0 30.19%);
+	left: 0;
+	position: absolute;
+	top: 0;
+	transform-origin: 46.15% 34.09%;
+	width: 100%;
+}
+
+/* Fallbacks if the web font fails: Helvetica Neue Condensed Black on
+   macOS, otherwise a regular-width heavy sans. */
+.title {
+	color: #fbf7f1;
+	font-family: "Barlow Semi Condensed", "Helvetica Neue", Helvetica, Arial, sans-serif;
+	font-size: calc(230 * var(--u));
+	font-stretch: condensed;
+	font-weight: 900;
+	letter-spacing: .01em;
+	line-height: 1;
+	margin: 0;
+	text-transform: uppercase;
+}
+
+/* --------------------------------------------------------------------------
+   Entrance (only when the visitor hasn't asked for reduced motion;
+   otherwise the poster simply shows its final frame)
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: no-preference) {
+	.backlight::after {
+		animation: lamp-on 1.4s ease-in both;
+	}
+
+	.layer--castle,
+	.layer--graveyard,
+	.layer--title,
+	.layer--tree,
+	.layer--hamlet {
+		animation: paper-in var(--enter-duration) var(--ease-paper) var(--delay) both;
+	}
+
+	/* Final beat: once Hamlet has settled, he lowers his head to meet the
+	   skull's gaze. Whole sequence still ends under 5s (WCAG 2.2.2). */
+	.layer .puppet__head {
+		animation: head-bow 1.9s cubic-bezier(.4, 0, .2, 1) 3s both;
+	}
+}
+
+@keyframes head-bow {
+	from { rotate: var(--head-lift); }
+}
+
+@keyframes lamp-on {
+	0% { opacity: 1; }
+	35% { opacity: .55; }
+	42% { opacity: .75; }
+	100% { opacity: 0; }
+}
+
+@keyframes paper-in {
+	from {
+		rotate: var(--from-r, 0deg);
+		translate: calc(var(--from-x) * var(--u)) calc(var(--from-y) * var(--u));
+	}
+}
+
+/* --------------------------------------------------------------------------
+   Replay control
+   -------------------------------------------------------------------------- */
+
+.replay {
+	background: rgb(14 12 11 / .7);
+	border: 1px solid rgb(255 255 255 / .35);
+	border-radius: 2em;
+	bottom: 1.5rem;
+	color: #fff;
+	cursor: pointer;
+	font: inherit;
+	font-size: .875rem;
+	padding: .5em 1.1em;
+	position: absolute;
+	right: 1.5rem;
+	z-index: 1;
+}
+
+.replay:hover {
+	background: rgb(14 12 11 / .9);
+}
+
+.replay:focus-visible {
+	outline: 3px solid #fff;
+	outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.replay {
+		display: none;
+	}
+}
+
+/* --------------------------------------------------------------------------
+   Below the fold (placeholder)
+   -------------------------------------------------------------------------- */
+
+.info {
+	padding: 6rem 1.5rem 8rem;
+}
+
+.info__inner {
+	margin: 0 auto;
+	max-width: 42rem;
+}
+
+.info__note {
+	border: 1px dashed rgb(255 255 255 / .4);
+	color: #c9c2bb;
+	display: inline-block;
+	font-size: .875rem;
+	margin: 0 0 2rem;
+	padding: .4em .8em;
+}
+
+.info h2 {
+	font-size: 2.5rem;
+	margin: 0 0 1rem;
+}
+
+.info p {
+	font-size: 1.125rem;
+	line-height: 1.6;
+}
+
+.info__facts {
+	display: grid;
+	gap: 1.25rem 2rem;
+	grid-template-columns: repeat(2, 1fr);
+	margin: 2.5rem 0;
+}
+
+.info__facts dt {
+	color: #c9c2bb;
+	font-size: .8125rem;
+	letter-spacing: .08em;
+	text-transform: uppercase;
+}
+
+.info__facts dd {
+	font-size: 1.125rem;
+	margin: .25rem 0 0;
+}
+
+.info__tickets {
+	background: #fff;
+	border-radius: 2em;
+	color: var(--box-dark);
+	display: inline-block;
+	font-weight: 700;
+	padding: .8em 1.6em;
+	text-decoration: none;
+}
+
+.info__tickets:hover {
+	background: var(--lamp);
+}
+
+.info__tickets:focus-visible {
+	outline: 3px solid #fff;
+	outline-offset: 3px;
+}
